@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { asUser } from "@/lib/db";
 import { fmtDate, fmtDateTime, isIsoDate, todayVn } from "@/lib/format";
+import { renewalBoard } from "@/lib/renewal";
 import { classProgress, studentProgressList, type ClassProgress } from "@/lib/progress";
 import { isStaff, requireViewer } from "@/lib/session";
 import { StaffShell } from "@/components/StaffShell";
@@ -28,7 +29,8 @@ export default async function AdminDashboard({ searchParams }: { searchParams: S
     const progress: ClassProgress[] = [];
     for (const c of classes) progress.push(await classProgress(tx, c.id, asOf));
     const students = await studentProgressList(tx, asOf, { branchId });
-    return { branches, progress, students };
+    const renewals = await renewalBoard(tx, { branchId });
+    return { branches, progress, students, renewals };
   });
 
   const active = data.students.filter((s) => s.start_date <= asOf && s.enrollment_status !== "TRANSFERRED");
@@ -37,6 +39,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: S
   const completed36 = active.filter((s) => s.quota === 36 && (s.present_sessions ?? 0) >= 36).length;
   const onCarry = data.students.filter((s) => (s.carryover_available ?? 0) > 0).length;
   const lowBalance = active.filter((s) => s.available_sessions != null && s.available_sessions <= 3).length;
+  const redCount = data.renewals.filter((r) => r.alert === "RED").length;
   const noData = active.filter((s) => s.data_status === "NO_DATA").length;
   const branchesWithData = new Set(data.progress.map((p) => p.branch_id));
 
@@ -51,6 +54,8 @@ export default async function AdminDashboard({ searchParams }: { searchParams: S
         <Stat label="Lượt đăng ký" value={active.length} hint={`1 tháng: ${byMonths(1)} · 2 tháng: ${byMonths(2)} · 3 tháng: ${byMonths(3)}`} />
         <Stat label="Hoàn thành 36 buổi" value={completed36} hint="Theo số buổi có mặt hợp lệ" />
         <Stat label="Đang có bảo lưu" value={onCarry} />
+        <Stat label="Báo đỏ: còn ≤ 2 buổi" value={<span className={redCount > 0 ? "text-rose-700" : undefined}>{redCount}</span>}
+          hint={<Link className="text-brand underline" href={`/admin/renewals?only=red${branchId ? `&branch=${branchId}` : ""}`}>Báo phụ huynh, thu phí khóa tiếp</Link>} />
         <Stat label="Sắp hết buổi (≤3)" value={lowBalance} hint={<Link className="text-brand underline" href={`/admin/students?asOf=${asOf}&filter=low${branchId ? `&branch=${branchId}` : ""}`}>Xem danh sách</Link>} />
         <Stat label="Chưa đủ dữ liệu điểm danh" value={noData} />
         <Stat label="Thực thu / Chi phí" value={<span className="text-base text-slate-500">Chưa có dữ liệu</span>} hint="Module thu chi: Phase 3" />

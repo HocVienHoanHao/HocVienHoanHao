@@ -5,6 +5,8 @@ import { fmtDate, fmtDateTime, todayVn } from "@/lib/format";
 import { isStaff, requireViewer } from "@/lib/session";
 import { EDITABLE_STATUSES, STUDENT_STATUS_LABEL, canFinanceBranch, canManageBranch } from "@/lib/students";
 import { StudentFinance, type Invoice } from "@/components/StudentFinance";
+import { saveRenewalAction } from "@/lib/actions/renewal";
+import { remainingLabel, type RenewalInfo } from "@/lib/renewal";
 import { addOpeningCarryoverAction, saveGuardianAction, unlinkGuardianAction, updateStudentAction } from "@/lib/actions/students";
 import { StudentDetailFields, ageLabel } from "@/components/StudentFields";
 import { StaffShell } from "@/components/StaffShell";
@@ -21,7 +23,40 @@ type Student = { id: string; student_code: string; full_name: string; birth_date
   birth_year: number | null; address: string | null; uniform_size: string | null; shoe_size: string | null; note: string | null };
 type Guardian = { id: string; full_name: string; phone: string | null; phone_has_zalo: boolean; email: string | null; has_account: boolean;
   relationship: string; can_request_leave: boolean; siblings: number };
-type Enr = { id: string; class_id: string; class_name: string; course_name: string; plan_name: string | null; start_date: string; status: string; quota: number | null; carryover: number | null };
+type Enr = { id: string; class_id: string; class_name: string; course_name: string; plan_name: string | null; start_date: string; status: string; quota: number | null; carryover: number | null;
+  renewal: RenewalInfo | null };
+
+function RenewalCells({ e, studentId, canEdit }: { e: Enr; studentId: string; canEdit: boolean }) {
+  const r = e.renewal;
+  if (!r) return <><td>—</td><td>—</td></>;
+  const red = r.alert === "RED";
+  const end = r.expected_end_source === "MANUAL" || r.expected_end_source === "SCHEDULE"
+    ? `${fmtDate(r.expected_end_date)}${r.expected_end_source === "SCHEDULE" ? " (theo lịch)" : ""}`
+    : r.expected_end_source === "INSUFFICIENT_SCHEDULE" ? "Chưa đủ lịch để dự báo" : "—";
+  return (
+    <>
+      <td className={red ? "bg-rose-50" : undefined}>
+        <div className={red ? "font-bold text-rose-700" : "font-semibold"}>
+          {red && <span className="mr-1 rounded-full bg-rose-600 px-2 py-0.5 text-xs text-white">ĐỎ</span>}
+          {r.sessions_done ?? "—"}{r.registered_sessions != null && ` / ${r.registered_sessions}`} · {remainingLabel(r)}
+        </div>
+        {red && <div className="text-xs text-rose-700">Báo phụ huynh, thu học phí khóa tiếp theo</div>}
+      </td>
+      <td className={red ? "bg-rose-50" : undefined}>
+        <div>{end}</div>
+        {canEdit && (
+          <form action={saveRenewalAction} className="mt-1 flex flex-wrap items-end gap-1">
+            <input type="hidden" name="enrollment" value={e.id} /><input type="hidden" name="back" value={`/admin/students/${studentId}`} />
+            <input type="number" name="sessions_done" min={0} max={1000} defaultValue={r.sessions_done_manual ?? ""} placeholder="Buổi hiện tại"
+              aria-label="Số buổi học hiện tại" className="input w-24 py-1" />
+            <input type="date" name="expected_end" defaultValue={r.expected_end_manual ?? ""} aria-label="Dự kiến kết thúc" className="input w-36 py-1" />
+            <button className="btn-ghost py-1">Lưu</button>
+          </form>
+        )}
+      </td>
+    </>
+  );
+}
 
 function GuardianFields({ g }: { g?: Guardian }) {
   return (
@@ -63,7 +98,8 @@ export default async function StudentProfilePage({ params, searchParams }: {
       from guardian_students gs join guardians g on g.id = gs.guardian_id where gs.student_id = ${id} order by gs.created_at`;
     const enrollments = await tx<Enr[]>`select e.id, e.class_id, c.name class_name, co.name course_name, p.name plan_name,
         to_char(e.start_date, 'YYYY-MM-DD') start_date, e.status::text status, e.snapshot_quota quota,
-        (select sum(en.quota)::int from entitlements en where en.enrollment_id = e.id and en.source = 'CARRYOVER') carryover
+        (select sum(en.quota)::int from entitlements en where en.enrollment_id = e.id and en.source = 'CARRYOVER') carryover,
+        case when e.status = 'CONFIRMED' and app.staff_can_view_class(e.class_id) then public.enrollment_renewal(e.id) end renewal
       from enrollments e join classes c on c.id = e.class_id join courses co on co.id = e.course_id left join plans p on p.id = e.plan_id
       where e.student_id = ${id} order by e.start_date desc`;
     // RLS: chỉ quản lý/kế toán chi nhánh thấy phiếu thu
@@ -177,7 +213,7 @@ export default async function StudentProfilePage({ params, searchParams }: {
         {enrollments.length === 0 ? <EmptyState title="Chưa đăng ký gói học nào" /> : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="bg-slate-50"><tr><th>Khóa</th><th>Lớp</th><th>Gói</th><th>Bắt đầu</th><th>Số buổi</th><th>Bảo lưu khóa trước</th><th>Trạng thái</th></tr></thead>
+              <thead className="bg-slate-50"><tr><th>Khóa</th><th>Lớp</th><th>Gói</th><th>Bắt đầu</th><th>Số buổi</th><th>Bảo lưu khóa trước</th><th>Trạng thái</th><th>Buổi học hiện tại · còn lại</th><th>Dự kiến kết thúc khóa đăng ký</th></tr></thead>
               <tbody>
                 {enrollments.map((e) => (
                   <tr key={e.id} className="border-t border-slate-100">
@@ -192,6 +228,7 @@ export default async function StudentProfilePage({ params, searchParams }: {
                         <button className="btn-ghost py-1">Cộng</button>
                       </form>) : "—"}</td>
                     <td>{ENR_LABEL[e.status] ?? e.status}</td>
+                    <RenewalCells e={e} studentId={s.id} canEdit={canEdit} />
                   </tr>
                 ))}
               </tbody>
