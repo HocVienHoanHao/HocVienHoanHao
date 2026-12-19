@@ -6,6 +6,8 @@ export const metadata: Metadata = {
   title: "Hoàn Hảo Football CRM",
   description: "Quản lý Học viện Bóng đá Hoàn Hảo — Quy Nhơn, Phú Yên, Phù Mỹ",
   robots: { index: false, follow: false },
+  applicationName: "Hoàn Hảo",
+  appleWebApp: { capable: true, title: "Hoàn Hảo", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#102C46" };

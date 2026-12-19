@@ -54,3 +54,9 @@ export async function listDemoIdentities(): Promise<{ id: string; full_name: str
     group by p.id, p.full_name, g.id
     order by p.full_name`;
 }
+
+/** Truy vấn nhẹ nhất để Supabase ghi nhận có hoạt động (dùng cho /api/keepalive). */
+export async function pingDatabase(): Promise<boolean> {
+  const [r] = await getSql()`select 1 as ok`;
+  return r?.ok === 1;
+}
