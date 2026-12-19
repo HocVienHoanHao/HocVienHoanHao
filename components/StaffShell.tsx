@@ -7,6 +7,7 @@ const NAV: { href: string; label: string; managerOnly?: boolean; managerOrCare?:
   { href: "/admin", label: "Tổng quan" },
   { href: "/admin/students/profiles", label: "Hồ sơ học viên" },
   { href: "/admin/students", label: "Học viên & tiến độ" },
+  { href: "/admin/renewals", label: "Sắp hết buổi (báo đỏ)" },
   { href: "/admin/enrollments", label: "Đăng ký & bảo lưu", managerOnly: true },
   { href: "/admin/leaves", label: "Xin nghỉ" },
   { href: "/admin/care", label: "Chăm sóc" },
